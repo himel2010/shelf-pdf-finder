@@ -19,11 +19,31 @@ const { invoke, convertFileSrc } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
 // ------------------------------------------------------------------ state --
-let books = [];            // sorted by title (source of truth: bookIdx)
+let books = [];            // every indexed book, unordered (source of truth: bookIdx)
+let booksRev = 0;          // bumped when `books` is replaced or a book changes in place
 let bookIdx = new Map();   // path -> book
-let visibleList = [];      // cached filtered list (see ensureList)
+let visibleList = [];      // cached filtered + sorted list (see ensureList)
 let listDirty = true;
-let dataVersion = 0;      // bumped whenever row content may have changed
+let dataVersion = 0;       // bumped whenever row content may have changed
+
+// Sort options — one per list column plus last-opened. `desc` picks the
+// natural direction for the field; ties always fall back to title, then path,
+// so the order is total and deterministic.
+const SORTS = {
+  recent: { desc: true, key: (b) => b.lastOpened || 0 },
+  title: { desc: false, key: (b) => (b.title || shortName(b.path)).toLowerCase() },
+  author: { desc: false, key: (b) => (b.author || "").toLowerCase() },
+  year: { desc: true, key: (b) => b.year || 0 },
+  pages: { desc: true, key: (b) => b.pages || 0 },
+  size: { desc: true, key: (b) => b.size || 0 },
+  modified: { desc: true, key: (b) => b.mtime || 0 },
+};
+const SORT_DEFAULT = "recent";
+/** Stored sort key, falling back to recently-opened when unknown/absent. */
+function readSort(v) {
+  return Object.prototype.hasOwnProperty.call(SORTS, v) ? v : SORT_DEFAULT;
+}
+let sortMode = readSort(localStorage.getItem("shelf.sort5"));
 
 // context: "recent" | "all" | "shelf"
 let ctx = "recent";
@@ -74,6 +94,17 @@ async function init() {
   $("mode-inside").onclick = () => setMode("inside");
   $("view-list").onclick = () => applyView("list");
   $("view-grid").onclick = () => applyView("grid");
+  $("sort").value = sortMode;
+  $("sort").onchange = (e) => {
+    sortMode = readSort(e.target.value);
+    $("sort").value = sortMode;
+    localStorage.setItem("shelf.sort5", sortMode);
+    listDirty = true;
+    if (mode === "titles") renderViewport();
+    if (!$("modal-backdrop").classList.contains("hidden")) {
+      renderModalList($("modal-search").value.trim());
+    }
+  };
   $("p-close").onclick = closePanel;
   $("p-open").onclick = () => panelAction(openCurrent);
   $("p-visit").onclick = () => panelBook && invoke("reveal", { path: panelBook.path });
@@ -141,7 +172,7 @@ async function init() {
 }
 
 async function bootFromCache() {
-  books = await invoke("list_books");
+  setBooks(await invoke("list_books"));
   bookIdx = new Map(books.map((b) => [b.path, b]));
   listDirty = true;
   recentDirty = true;
@@ -175,14 +206,16 @@ function renderNav() {
   const eff = query ? "all" : ctx;
   $("nav-recent").classList.toggle("active", eff === "recent");
   $("nav-all").classList.toggle("active", eff === "all");
-  // context bar (shelf view only)
-  const bar = $("ctxbar");
-  if (ctx === "shelf" && currentShelf) {
-    bar.classList.remove("hidden");
-    $("ctx-title").textContent = currentShelf.name;
-  } else {
-    bar.classList.add("hidden");
-  }
+  // The context bar is always rendered with the current place's name, so
+  // switching places never pushes the list down; shelf actions are the only
+  // part that toggles, and they sit on the right.
+  const shelf = ctx === "shelf" && currentShelf ? currentShelf : null;
+  $("ctx-title").textContent = shelf
+    ? shelf.name
+    : ctx === "recent"
+      ? "Recently opened"
+      : "All PDFs";
+  $("ctx-actions").classList.toggle("hidden", !shelf);
 }
 
 // ---------------------------------------------------------------- recent --
@@ -209,10 +242,11 @@ async function refreshShelves() {
     const li = document.createElement("li");
     li.dataset.id = s.id;
     const name = document.createElement("span");
+    name.className = "name";
     name.textContent = s.name;
     const n = document.createElement("span");
     n.className = "n";
-    n.textContent = s.count;
+    n.textContent = s.count.toLocaleString();
     li.appendChild(name);
     li.appendChild(n);
     li.title = `${s.name} — ${s.count} books`;
@@ -221,15 +255,6 @@ async function refreshShelves() {
     }
     li.onclick = () => openShelf(s);
     li.ondblclick = () => renameShelfFlow(s);
-    const x = document.createElement("span");
-    x.className = "x";
-    x.textContent = "×";
-    x.title = "Delete this shelf (the files are not touched)";
-    x.onclick = async (e) => {
-      e.stopPropagation();
-      await deleteShelfFlow(s);
-    };
-    li.appendChild(x);
     ul.appendChild(li);
   }
 }
@@ -272,8 +297,13 @@ async function renameShelfFlow(s) {
     await invoke("rename_shelf", { id: s.id, name });
     await refreshShelves();
     if (currentShelf && currentShelf.id === s.id) {
-      currentShelf = shelves.find((x) => x.id === s.id);
-      renderNav();
+      const fresh = shelves.find((x) => x.id === s.id);
+      if (fresh) {
+        fresh._books = currentShelf._books; // list_shelves rows carry no books
+        currentShelf = fresh;
+        listDirty = true;
+        renderNav();
+      }
     }
   } catch (e) {
     showErr(e);
@@ -284,13 +314,13 @@ async function deleteShelfFlow(s) {
   if (!confirm(`Delete the shelf "${s.name}"? The files themselves are not touched.`)) return;
   try {
     await invoke("delete_shelf", { id: s.id });
-    if (currentShelf && currentShelf.id === s.id) {
-      currentShelf = null;
-      ctx = "all";
-    }
+    const wasCurrent = currentShelf && currentShelf.id === s.id;
     await refreshShelves();
+    if (wasCurrent) {
+      currentShelf = null;
+      setCtx("all"); // resets the cached list/viewport instead of showing the deleted shelf
+    }
     renderNav();
-    if (mode === "titles") renderViewport();
   } catch (e) {
     showErr(e);
   }
@@ -362,24 +392,72 @@ const TILE_W = 168;
 const TILE_GAP = 18;
 const TILE_CAP = 42;
 
-function baseList() {
-  if (ctx === "recent") return recentBooks;
-  if (ctx === "shelf" && currentShelf) return currentShelf._books || [];
-  return books;
+/** Replace the library array; the one place `books` is assigned. */
+function setBooks(next) {
+  books = next;
+  booksRev++;
+}
+
+/**
+ * Sort a copy of `list` by `mode` (see SORTS). Decorated: each book's key and
+ * lowercase title are computed once, so the comparator does no string work
+ * (the old title comparator lowercased two titles per comparison). Ties break
+ * on title then path — a total order, so equal inputs never shuffle.
+ */
+function sortBooks(list, mode) {
+  const def = SORTS[mode] || SORTS[SORT_DEFAULT];
+  const n = list.length;
+  if (n < 2) return list.slice();
+  const deco = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const b = list[i];
+    deco[i] = { b, k: def.key(b), t: (b.title || shortName(b.path)).toLowerCase(), p: b.path };
+  }
+  const s = def.desc ? -1 : 1;
+  deco.sort((x, y) => {
+    if (x.k !== y.k) return x.k < y.k ? -s : s;
+    if (x.t !== y.t) return x.t < y.t ? -1 : 1;
+    return x.p < y.p ? -1 : x.p > y.p ? 1 : 0;
+  });
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) out[i] = deco[i].b;
+  return out;
+}
+
+// Whole-library list in the active sort, cached across renders and picker
+// keystrokes; invalidated only when `books` is replaced or the sort changes.
+// Callers treat the result as read-only.
+let sortedAll = [];
+let sortedRev = -1;
+let sortedMode = "";
+function sortedLibrary() {
+  if (sortedRev !== booksRev || sortedMode !== sortMode) {
+    sortedAll = sortBooks(books, sortMode);
+    sortedRev = booksRev;
+    sortedMode = sortMode;
+  }
+  return sortedAll;
 }
 
 function ensureList() {
   if (!listDirty) return;
-  let out = baseList();
-  // searching always searches the whole library
-  if (query && ctx === "all") {
-    const q = query.toLowerCase();
-    out = out.filter(
-      (b) =>
-        b.title.toLowerCase().includes(q) ||
-        b.author.toLowerCase().includes(q) ||
-        b.path.toLowerCase().includes(q),
-    );
+  let out;
+  if (ctx === "recent") {
+    out = sortBooks(recentBooks, sortMode);
+  } else if (ctx === "shelf" && currentShelf) {
+    out = sortBooks(currentShelf._books || [], sortMode);
+  } else {
+    // searching always searches the whole library, in the active sort order
+    out = sortedLibrary();
+    if (query) {
+      const q = query.toLowerCase();
+      out = out.filter(
+        (b) =>
+          b.title.toLowerCase().includes(q) ||
+          b.author.toLowerCase().includes(q) ||
+          b.path.toLowerCase().includes(q),
+      );
+    }
   }
   visibleList = out;
   listDirty = false;
@@ -435,7 +513,7 @@ function renderViewport() {
   const start = Math.max(0, Math.floor(vp.scrollTop / rh) - overscan);
   const end = Math.min(rows, start + Math.ceil(vh / rh) + overscan * 2);
 
-  const key = `${effView()}|${ctx}|${currentShelf ? currentShelf.id : ""}|${start}|${end}|${total}|${dataVersion}|${query}`;
+  const key = `${effView()}|${ctx}|${currentShelf ? currentShelf.id : ""}|${start}|${end}|${total}|${dataVersion}|${query}|${sortMode}`;
   if (key === winKey) return;
   winKey = key;
 
@@ -472,10 +550,12 @@ function renderViewport() {
   $("count").textContent = countLabel(total);
 }
 
+// Labels are kept short: #count is a fixed-width box so changing digits never
+// resize the search box beside it. The shelf's name is in the context bar.
 function countLabel(total) {
   const libN = books.length.toLocaleString();
   if (ctx === "recent") return `${total} of ${libN} PDFs`;
-  if (ctx === "shelf" && currentShelf) return `${total} in ${currentShelf.name}`;
+  if (ctx === "shelf" && currentShelf) return `${total.toLocaleString()} PDFs`;
   return `${total.toLocaleString()} / ${libN} PDFs`;
 }
 
@@ -698,12 +778,6 @@ function pruneCoverQueue() {
 }
 
 // -------------------------------------------------------------- merging ----
-function byTitle(a, b) {
-  const x = a.title.toLowerCase();
-  const y = b.title.toLowerCase();
-  return x < y ? -1 : x > y ? 1 : a.path < b.path ? -1 : 1;
-}
-
 function mergeBooks(incoming) {
   let structural = false;
   let coverish = false;
@@ -718,12 +792,14 @@ function mergeBooks(incoming) {
     bookIdx.set(b.path, b);
   }
   if (structural) {
-    books = [...bookIdx.values()].sort(byTitle);
+    // No sort here: every render path sorts through sortBooks/sortedLibrary,
+    // so a scan batch only pays O(n) to rebuild the array.
+    setBooks([...bookIdx.values()]);
     listDirty = true;
     dataVersion++;
     updateFoot();
   } else if (coverish) {
-    books = books.map((b) => bookIdx.get(b.path) || b);
+    setBooks(books.map((b) => bookIdx.get(b.path) || b));
   }
 }
 
@@ -761,9 +837,7 @@ function renderHits() {
   $("empty").classList.add("hidden");
   const hits = $("hits");
   hits.classList.remove("hidden");
-  $("count").textContent = query
-    ? `${contentHits.length} matches inside books`
-    : "type to search inside books";
+  $("count").textContent = query ? `${contentHits.length} matches` : "type to search";
   hits.innerHTML = "";
   if (!query) {
     const p = document.createElement("p");
@@ -877,7 +951,7 @@ function onScanProgress(e) {
 async function onWalkDone(e) {
   // metadata pass finished: every found PDF is in the database — they are
   // all searchable now; rows fill in via scan://batch
-  books = await invoke("list_books");
+  setBooks(await invoke("list_books"));
   bookIdx = new Map(books.map((b) => [b.path, b]));
   listDirty = true;
   dataVersion++;
@@ -1012,6 +1086,7 @@ function openBookPicker(shelf) {
   modalShelf = shelf;
   modalShelfAdd = null;
   modalSelected.clear();
+  $("modal").classList.remove("compact");
   $("modal-title").textContent = `Add books to "${shelf.name}"`;
   $("modal-search").classList.remove("hidden");
   $("modal-search").value = "";
@@ -1026,6 +1101,7 @@ function openShelfPicker() {
   if (!panelBook) return;
   modalMode = "shelf";
   modalSelected.clear();
+  $("modal").classList.add("compact");
   $("modal-title").textContent = `Add "${panelBook.title || shortName(panelBook.path)}" to a shelf`;
   $("modal-search").classList.add("hidden");
   $("modal-count").textContent = "pick a shelf";
@@ -1063,10 +1139,12 @@ function renderModalList(q) {
     }
     return;
   }
+  // Filter the pre-sorted library: results arrive in the active sort order
+  // without a per-keystroke sort.
   const ql = q.toLowerCase();
   const matches =
     ql.length > 0
-      ? books.filter(
+      ? sortedLibrary().filter(
           (b) =>
             b.title.toLowerCase().includes(ql) ||
             b.author.toLowerCase().includes(ql) ||
@@ -1235,16 +1313,26 @@ async function panelAction(fn) {
 async function openCurrent() {
   if (!panelBook) return;
   await invoke("open_path", { path: panelBook.path });
-  panelBook.lastOpened = Math.floor(Date.now() / 1000);
+  markOpened(panelBook);
   if (ctx === "recent") await loadRecent();
+  else if (mode === "titles") renderViewport();
   renderPanel();
 }
 
 async function openBook(b) {
   await invoke("open_path", { path: b.path }).catch(showErr);
-  b.lastOpened = Math.floor(Date.now() / 1000);
+  markOpened(b);
   if (ctx === "recent") await loadRecent();
+  else if (mode === "titles") renderViewport();
   if (panelBook && panelBook.path === b.path) renderPanel();
+}
+
+/** Record last-opened on the in-memory book and invalidate the cached sort. */
+function markOpened(b) {
+  b.lastOpened = Math.floor(Date.now() / 1000);
+  booksRev++;   // same array, changed elements: sortedLibrary() must re-sort
+  dataVersion++; // the row order changed: renderViewport() must not reuse the window
+  listDirty = true;
 }
 
 async function shiftCover(delta) {

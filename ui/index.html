@@ -54,12 +54,21 @@
         <button id="view-list" class="vt" title="Compact list (no covers)">List</button>
         <button id="view-grid" class="vt active" title="Cover grid (covers load on demand)">Grid</button>
       </div>
+      <select id="sort" title="Sort books" aria-label="Sort books">
+        <option value="recent">Recently opened</option>
+        <option value="title">Title</option>
+        <option value="author">Author</option>
+        <option value="year">Year</option>
+        <option value="pages">Pages</option>
+        <option value="size">Size</option>
+        <option value="modified">Modified</option>
+      </select>
       <div id="count" class="count"></div>
     </div>
 
-    <div id="ctxbar" class="hidden">
+    <div id="ctxbar">
       <h2 id="ctx-title"></h2>
-      <div class="ctx-actions">
+      <div id="ctx-actions" class="ctx-actions hidden">
         <button id="ctx-add" class="btn">+ Add books</button>
         <button id="ctx-rename" class="btn subtle">Rename</button>
         <button id="ctx-delete" class="btn subtle danger-ghost">Delete</button>

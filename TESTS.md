@@ -185,6 +185,74 @@ goes.
 | per-family teeth | in-file `species_render_pass_gate_or_near` (18 families) | each new species must pass the taste gate at >= 2/3 test seeds — this caught and forced the fix of `attractor_dejong_margins` (redesigned as a 3-panel composition so a degenerate orbit can never blank the plate) |
 | determinism | `species_are_deterministic_and_seed_sensitive` (per family) | same seed = same bytes; different seeds = different bytes, for all 494 family species |
 
+## V5 UI verification (book-list sorting + zero-shift pass, 2026-12-16)
+
+Run against the real `ui/index.html` + `ui/app.js` + `ui/style.css` in headless
+Chrome (1340×880), with `window.__TAURI__` stubbed and a `PerformanceObserver`
+recording `layout-shift` entries. Six fixture books (Alpha…zeta) with known
+authors, years, pages, sizes, mtimes and `lastOpened`.
+
+| check | command | result |
+|---|---|---|
+| syntax | `node --check ui/app.js` | OK |
+| UI harness | `node <temp>/shelf_ui_test/run.mjs` | **48/48 PASS**, 0 page errors |
+| sort benchmark | `node <temp>/shelf_ui_test/bench2.mjs` | see numbers below |
+
+What the 48 checks prove (expected orders were written from the fixture's
+actual fields, so a comparator bug cannot satisfy them by definition):
+
+- **Default + every field** — boot select is `recent` and the list is
+  `Gamma, zeta, Alpha, Delta, Beta, Epsilon`; switching the control gives
+  `title` `Alpha, Beta, Delta, Epsilon, Gamma, zeta`; `author`, `year`,
+  `pages`, `size`, `modified` each match their own fixture-derived order.
+  The choice persists in `localStorage`.
+- **Every list** — shelf rows re-sort with the same control; the add-books
+  modal lists results in the active order, re-sorts live while open, and the
+  two checked books stay checked across the re-sort.
+- **Sidebar** — shelf rows have no `×`; counts are right-aligned, tabular and
+  in a fixed 52 px column; the row rect is identical at `9` and `1,234`
+  books; a long shelf name ellipsizes instead of wrapping (all rows 24 px).
+- **No shift on open/add/modal** — `#ctxbar` is 52 px and the viewport rect is
+  identical before and after opening a shelf (the old bar grew 41→53 px when
+  the action buttons appeared); a long shelf name does not change that height;
+  the dialog rect is identical across typing and live re-sorting; the
+  "Add to shelf" button does not move while the selection count ticks 0→2;
+  the sidebar/topbar/footer rects do not move when a book is added and the
+  shelf count crosses 9→10.
+- **Behavior fixes touched by this work** — renaming the open shelf keeps its
+  `_books` (no momentary empty list); deleting the open shelf hides its
+  actions, switches to All PDFs, and does **not** leave the deleted shelf's
+  books on screen.
+- **Opening a book** — double-clicking the last row under "recently opened"
+  moves it to the top immediately. This check caught a real cache bug: the
+  in-place `lastOpened` write did not invalidate `sortedLibrary()` (fixed by
+  `markOpened()` bumping both `booksRev` and `dataVersion`).
+
+Honest shift accounting: the requested phases (shelf open, modal open/typing,
+add) recorded **zero** entries. Across reruns the global log also showed:
+~`0.004` at first paint (sidebar sections appearing during boot), an
+intermittent `0.00001` at the commit click whose source is `#ctxbar` (the
+measured bar rect is unchanged at 52 px — this is sub-pixel text-metric
+jitter), and ~`0.0008` after deleting a shelf (its row is removed, so the
+sections below move up). All are real content changes or sub-pixel jitter;
+none is a reflow bug, and all are 2–4 orders of magnitude below the 0.1 CLS
+"good" threshold.
+
+Sort benchmark (headless Chrome, deterministic shuffle, median of 7–11 runs):
+
+| operation | 10,000 books | 100,000 books |
+|---|---|---|
+| old title comparator (`toLowerCase` per comparison) | 9.6 ms | 175.1 ms |
+| new `sortBooks` — title | 5.0 ms | 95.1 ms |
+| new `sortBooks` — recent | 4.7 ms | 98.2 ms |
+| new `sortBooks` — author (worst field) | 6.2 ms | 116.5 ms |
+| scan batch: rebuild only (old: rebuild + title sort) | 0.1 ms (11.2 ms) | 0.3 ms (277.6 ms) |
+| picker keystroke: filter cached order (vs filter + sort) | 1.7 ms (2.2 ms) | 45.8 ms (47.2 ms) |
+
+The benchmark input is shuffled on purpose: an earlier run used path-ordered
+data that was already near-sorted by title, which made TimSort look ~10×
+faster and would have hidden a regression.
+
 ## Known accepted marginalia
 
 - 12/511 species miss the taste gate at the atlas seed (single-seed

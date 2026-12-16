@@ -18,6 +18,7 @@ rights only if we ship a service, so v1 deliberately does not do it.
 | cache-warm reconcile (walk + diff, nothing changed) | ~instant | n/a (USN journal updates) | every launch: warm walk + unchanged-check upserts in one tx | **bench:** 10k = 4.5 ms warm walk + 22 ms unchanged upsert; 100k = 70 ms + 235 ms. Runs on every launch in the background, never on the UI path | good |
 | full index time (metadata + text) for N books | n/a | n/a | metadata pass (above) then parallel extraction pool: N = `available_parallelism().clamp(2, 6)` threads, `prepare_index` unlocked, batched commits + `scan://batch` events every ~40 books / 300 ms | metadata: see above. **Text extraction rate is PDF-dependent — to be measured on your machine** (watch the `Indexing x / y` progress; typical rust `pdf-extract` ≈ 0.1–1 s/book) | progressive UI hides the wait |
 | title-filter search latency (P50) at 100k books | < 1 ms | in-memory substring index over filenames | in-memory lowercase `includes` over the JS-side book array (no IPC per keystroke) | **bench:** in-memory title filter P50 = 0.4 ms at 10,000 books, 3.9 ms at 100,000 books (JS-side, no IPC per keystroke) | acceptable; upgrade path: precomputed lowercase keys / FTS |
+| book-list sort (any column) at N books | < 16 ms (one frame) at 10k | n/a | one decorated JS sort (keys lowercased once per book), cached by `booksRev` + `sortMode` | **bench (headless Chrome, shuffled input):** 10k = 4.3–6.2 ms; 100k = 86–117 ms across the seven fields. The previous title-only comparator was 9.6 ms / 175.1 ms on the same input | good at ≤10k; 100k is the stress case |
 | memory | ~70 MB per ~1M files (Everything, approximate) | flat in-memory index | SQLite (WAL) + one book object per PDF in the renderer (~300 B/book) | ~30 MB base + ~0.3 MB per 1,000 books → ~60 MB at 100k books (estimated; **to be measured on your machine** via Task Manager) | acceptable |
 
 Measured numbers marked **proxy** were produced on the development sandbox
@@ -112,6 +113,22 @@ fs.rmSync(root, { recursive: true, force: true });
 ```
 
 ## Iteration log
+
+- **2026-12 (book lists)** — every list (library, recently opened, shelf,
+  add-books picker) now shares one sort control: recently opened (default),
+  title, author, year, pages, size, modified; ties break on lowercase title
+  then path. `sortBooks` decorates each book once (key + lowercase title), so
+  the comparator does no string work; the whole-library result is cached by
+  `booksRev` + `sortMode`, so the picker filters a pre-sorted array instead of
+  re-sorting per keystroke, and a scan batch only rebuilds the array (the sort
+  happens once on the next render). Measured in headless Chrome on shuffled
+  10k/100k inputs: new sort 4.3–6.2 ms / 86–117 ms for the seven fields; the
+  old title comparator was 9.6 ms / 175.1 ms. Per-batch rebuild+old-title-sort
+  was 11.2 ms / 277.6 ms vs 0.1 ms / 0.3 ms for the new rebuild (plus one
+  cached sort when the list renders). CLS work in the same pass: fixed-height
+  context bar (shelf actions toggle inside it), fixed 74vh book-picker dialog,
+  fixed-width tabular counts in the sidebar/topbar/modal footer, reserved
+  two-line app footer, and `scrollbar-gutter: stable` on every scrolling pane.
 
 - **2024-12 (rework)** — the v1 flow (add-folder → scan → serial one-at-a-time
   extraction → full cover generation before anything was usable) took minutes
