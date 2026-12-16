@@ -60,7 +60,7 @@ simulations; debug builds are ~10x slower. (`tauri build` is always release.)
 
 1. **Launch** — on first run Shelf adds default roots itself: every fixed
    drive (`C:\` … `Z:\`) on Windows, `$HOME` on Linux/macOS. Don't want the
-   whole computer? Click **Choose folders instead** in the empty state (or
+   whole computer? Click **Index one folder** in the empty state (or
    use **+ Add folder** any time) — nothing is copied, nothing is written
    next to your PDFs; all Shelf data lives in `%APPDATA%\dev.shelf.app\`
    (library.db + covers/).
@@ -75,11 +75,12 @@ simulations; debug builds are ~10x slower. (`tauri build` is always release.)
    for covers: they are generated lazily, only for the tiles you can
    actually see, on a background worker.
 4. **Click a row** — the side panel shows the cover, metadata (path, size,
-   pages, shelf, modified, last opened, engine/palette/seed/take) and the
+   pages, shelf, modified, last opened, engine/palette/take) and the
    actions: **Open** (your system's default PDF viewer, recorded as
-   "last opened"), **Visit** (reveal the file in Explorer), **Another take**
-   (re-roll the design), **Regenerate** (redraw the same take), **Re-index**
-   (re-extract this one book). Double-click a row/tile to open it directly.
+   "last opened"), **Show in folder** (reveal the file in Explorer),
+   **Another take** (re-roll the design), **Regenerate** (redraw the same
+   take), **Re-index** (re-extract this one book). Double-click a row/tile
+   to open it directly.
    There is deliberately no in-app PDF viewer — the goal is finding PDFs
    and showing them beautifully.
 5. **Search** — **Titles** filters names instantly (in-memory, no IPC per

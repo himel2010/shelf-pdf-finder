@@ -180,7 +180,6 @@ async function bootFromCache() {
   await refreshRoots();
   await refreshShelves();
   renderNav();
-  updateFoot();
   if (ctx === "recent") await loadRecent();
   else if (mode === "titles") renderViewport();
   else renderHits();
@@ -232,12 +231,6 @@ async function refreshShelves() {
   shelves = await invoke("list_shelves");
   const ul = $("shelves");
   ul.innerHTML = "";
-  if (!shelves.length) {
-    const li = document.createElement("li");
-    li.className = "muted";
-    li.textContent = "none yet";
-    ul.appendChild(li);
-  }
   for (const s of shelves) {
     const li = document.createElement("li");
     li.dataset.id = s.id;
@@ -249,7 +242,6 @@ async function refreshShelves() {
     n.textContent = s.count.toLocaleString();
     li.appendChild(name);
     li.appendChild(n);
-    li.title = `${s.name} — ${s.count} books`;
     if (ctx === "shelf" && currentShelf && currentShelf.id === s.id) {
       li.classList.add("active");
     }
@@ -279,19 +271,27 @@ async function loadShelfBooks(id) {
 }
 
 async function newShelf() {
-  const name = await textPrompt("New shelf", "Name your shelf");
-  if (!name) return;
+  const name = await textPrompt("New shelf");
+  if (!name) return null;
+  const shelf = await createShelf(name);
+  if (shelf) await openShelf(shelf);
+  return shelf;
+}
+
+/** Create `name` and refresh the sidebar list; null on failure. */
+async function createShelf(name) {
   try {
     const shelf = await invoke("create_shelf", { name });
     await refreshShelves();
-    await openShelf(shelf);
+    return shelf;
   } catch (e) {
     showErr(e);
+    return null;
   }
 }
 
 async function renameShelfFlow(s) {
-  const name = await textPrompt("Rename shelf", "New name", s.name);
+  const name = await textPrompt("Rename shelf", s.name);
   if (!name) return;
   try {
     await invoke("rename_shelf", { id: s.id, name });
@@ -366,7 +366,7 @@ async function refreshRoots() {
     const x = document.createElement("span");
     x.className = "x";
     x.textContent = "×";
-    x.title = "Remove this folder from the library (files are not touched)";
+    x.title = "Remove";
     x.onclick = async (e) => {
       e.stopPropagation();
       await invoke("remove_root", { path: r });
@@ -374,15 +374,6 @@ async function refreshRoots() {
     };
     li.appendChild(x);
     ul.appendChild(li);
-  }
-}
-
-let footInfo = null;
-async function updateFoot() {
-  if (!footInfo) footInfo = await invoke("app_info").catch(() => null);
-  if (footInfo) {
-    $("app-foot").textContent =
-      `v${footInfo.version} · ${footInfo.engines} engines · ${books.length.toLocaleString()} PDFs indexed`;
   }
 }
 
@@ -551,12 +542,13 @@ function renderViewport() {
 }
 
 // Labels are kept short: #count is a fixed-width box so changing digits never
-// resize the search box beside it. The shelf's name is in the context bar.
+// resize the search box beside it. "shown / total" only when they differ —
+// the unit is obvious from the context bar.
 function countLabel(total) {
   const libN = books.length.toLocaleString();
-  if (ctx === "recent") return `${total} of ${libN} PDFs`;
-  if (ctx === "shelf" && currentShelf) return `${total.toLocaleString()} PDFs`;
-  return `${total.toLocaleString()} / ${libN} PDFs`;
+  if (ctx === "shelf" && currentShelf) return total.toLocaleString();
+  if (total === books.length) return libN;
+  return `${total.toLocaleString()} / ${libN}`;
 }
 
 function renderEmpty() {
@@ -570,29 +562,16 @@ function renderEmpty() {
   add.classList.add("hidden");
   if (ctx === "recent") {
     $("empty-title").textContent = "Nothing opened yet";
-    $("empty-text").textContent =
-      "Shelf is indexing every PDF on this computer — search to find any of " +
-      "them instantly. Open a PDF and it will appear here with its cover.";
   } else if (ctx === "shelf" && currentShelf) {
     $("empty-title").textContent = `"${currentShelf.name}" is empty`;
-    $("empty-text").textContent =
-      "Drop PDFs anywhere in the window to add them to this shelf, or use " +
-      '"+ Add books" to search every indexed PDF.';
   } else if (busy && books.length === 0) {
-    $("empty-title").textContent = "Scanning your computer…";
-    $("empty-text").textContent =
-      "Shelf is walking your drives for PDFs. Found files become searchable " +
-      "immediately and fill in as they are indexed.";
+    $("empty-title").textContent = "Scanning…";
     choose.classList.remove("hidden");
     add.classList.remove("hidden");
   } else if (query) {
     $("empty-title").textContent = "No matches";
-    $("empty-text").textContent = "Nothing matches the current search.";
   } else {
     $("empty-title").textContent = "No PDFs found yet";
-    $("empty-text").textContent =
-      "Add a folder of PDFs, and Shelf will index every document — each gets " +
-      "its own procedurally generated cover, no two alike.";
     choose.classList.remove("hidden");
     add.classList.remove("hidden");
   }
@@ -622,7 +601,7 @@ function buildRow(b) {
   const row = document.createElement("div");
   row.className = "row" + (b.indexed ? "" : " unindexed");
   row.dataset.path = b.path;
-  row.title = `${b.title}\n${b.path}\ndouble-click to open`;
+  row.title = `${b.title}\n${b.path}`;
   const tick = document.createElement("span");
   tick.className = "tick" + (b.indexed ? " done" : "");
   row.appendChild(tick);
@@ -664,7 +643,7 @@ function buildTile(b) {
   const tile = document.createElement("div");
   tile.className = "tile";
   tile.dataset.path = b.path;
-  tile.title = `${b.title}\n${b.path}\ndouble-click to open`;
+  tile.title = `${b.title}\n${b.path}`;
   const art = document.createElement("div");
   art.className = "tile-art";
   if (b.coverPath) {
@@ -797,7 +776,6 @@ function mergeBooks(incoming) {
     setBooks([...bookIdx.values()]);
     listDirty = true;
     dataVersion++;
-    updateFoot();
   } else if (coverish) {
     setBooks(books.map((b) => bookIdx.get(b.path) || b));
   }
@@ -836,17 +814,14 @@ function renderHits() {
   $("viewport").classList.add("hidden");
   $("empty").classList.add("hidden");
   const hits = $("hits");
-  hits.classList.remove("hidden");
-  $("count").textContent = query ? `${contentHits.length} matches` : "type to search";
   hits.innerHTML = "";
   if (!query) {
-    const p = document.createElement("p");
-    p.className = "hits-hint";
-    p.textContent =
-      "Full-text search across every indexed document. Type any word or phrase.";
-    hits.appendChild(p);
+    hits.classList.add("hidden");
+    $("count").textContent = "";
     return;
   }
+  hits.classList.remove("hidden");
+  $("count").textContent = contentHits.length.toLocaleString();
   for (const h of contentHits) {
     const el = document.createElement("div");
     el.className = "hit";
@@ -876,7 +851,7 @@ async function addFolder() {
   await runScan(false);
 }
 
-/// "Choose folders instead": replace the auto-configured whole-computer
+/// "Index one folder": replace the auto-configured whole-computer
 /// roots with exactly one folder.
 async function chooseFolders() {
   const picked = await window.__TAURI__.dialog.open({
@@ -955,7 +930,6 @@ async function onWalkDone(e) {
   bookIdx = new Map(books.map((b) => [b.path, b]));
   listDirty = true;
   dataVersion++;
-  updateFoot();
   if (mode === "titles") renderViewport();
 }
 
@@ -1075,7 +1049,7 @@ async function removeFromShelf(b) {
 // ------------------------------------------------------------------ modal --
 // One modal, two modes:
 //   "books" — search every indexed PDF, multi-select, add to a shelf
-//   "shelf" — pick one shelf for the panel's "To shelf…" button
+//   "shelf" — pick one shelf for the panel's "Add to shelf…" button
 let modalMode = "books";
 let modalShelf = null;    // target shelf (books mode)
 let modalShelfAdd = null;  // picked shelf (shelf mode)
@@ -1090,21 +1064,31 @@ function openBookPicker(shelf) {
   $("modal-title").textContent = `Add books to "${shelf.name}"`;
   $("modal-search").classList.remove("hidden");
   $("modal-search").value = "";
-  $("modal-count").textContent = "0 selected";
+  $("modal-count").classList.remove("hidden");
+  $("modal-count").textContent = "";
   $("modal-add").disabled = true;
   renderModalList("");
   $("modal-backdrop").classList.remove("hidden");
   $("modal-search").focus();
 }
 
-function openShelfPicker() {
+async function openShelfPicker() {
   if (!panelBook) return;
+  // No shelves to pick from: name one and put the book straight into it,
+  // without leaving the current view.
+  if (!shelves.length) {
+    const name = await textPrompt("New shelf");
+    if (!name) return;
+    const shelf = await createShelf(name);
+    if (shelf) await addToShelf(shelf);
+    return;
+  }
   modalMode = "shelf";
   modalSelected.clear();
   $("modal").classList.add("compact");
   $("modal-title").textContent = `Add "${panelBook.title || shortName(panelBook.path)}" to a shelf`;
   $("modal-search").classList.add("hidden");
-  $("modal-count").textContent = "pick a shelf";
+  $("modal-count").classList.add("hidden");
   $("modal-add").classList.add("hidden");
   renderModalList("");
   $("modal-backdrop").classList.remove("hidden");
@@ -1131,33 +1115,21 @@ function renderModalList(q) {
       };
       list.appendChild(row);
     }
-    if (!shelves.length) {
-      const p = document.createElement("p");
-      p.className = "mhint";
-      p.textContent = "No shelves yet — create one in the sidebar first.";
-      list.appendChild(p);
-    }
     return;
   }
   // Filter the pre-sorted library: results arrive in the active sort order
-  // without a per-keystroke sort.
+  // without a per-keystroke sort. An empty query lists the library itself, so
+  // the picker is never a blank box.
   const ql = q.toLowerCase();
-  const matches =
-    ql.length > 0
-      ? sortedLibrary().filter(
-          (b) =>
-            b.title.toLowerCase().includes(ql) ||
-            b.author.toLowerCase().includes(ql) ||
-            b.path.toLowerCase().includes(ql),
-        )
-      : [];
-  const hint = document.createElement("p");
-  hint.className = "mhint";
-  hint.textContent = ql
-    ? `${matches.length.toLocaleString()} matches in the index`
-    : "Search every indexed PDF — type a title, author or filename.";
-  list.appendChild(hint);
-  const shown = matches.slice(0, 200);
+  const pool = ql
+    ? sortedLibrary().filter(
+        (b) =>
+          b.title.toLowerCase().includes(ql) ||
+          b.author.toLowerCase().includes(ql) ||
+          b.path.toLowerCase().includes(ql),
+      )
+    : sortedLibrary();
+  const shown = pool.slice(0, 200);
   for (const b of shown) {
     const row = document.createElement("div");
     row.className = "mrow" + (modalSelected.has(b.path) ? " checked" : "");
@@ -1169,10 +1141,10 @@ function renderModalList(q) {
     label.textContent = b.title || shortName(b.path);
     const sub = document.createElement("span");
     sub.className = "msub";
-    sub.textContent = [b.author, b.year].filter(Boolean).join(" · ") || shortName(b.path);
+    sub.textContent = [b.author, b.year].filter(Boolean).join(" · ");
     row.appendChild(box);
     row.appendChild(label);
-    row.appendChild(sub);
+    if (sub.textContent) row.appendChild(sub);
     row.onclick = () => {
       if (modalSelected.has(b.path)) {
         modalSelected.delete(b.path);
@@ -1181,7 +1153,8 @@ function renderModalList(q) {
         modalSelected.add(b.path);
         row.classList.add("checked");
       }
-      $("modal-count").textContent = `${modalSelected.size} selected`;
+      $("modal-count").textContent =
+        modalSelected.size ? `${modalSelected.size} selected` : "";
       $("modal-add").disabled = modalSelected.size === 0;
     };
     list.appendChild(row);
@@ -1206,15 +1179,25 @@ async function commitBookPicker() {
 
 async function commitShelfPick() {
   if (!modalShelfAdd || !panelBook) return;
+  const shelf = modalShelfAdd;
+  closeModal();
+  await addToShelf(shelf);
+}
+
+/** Put the open panel book into `shelf` (creating one first when needed). */
+async function addToShelf(shelf) {
+  if (!shelf || !panelBook) return;
   try {
     await invoke("add_to_shelf", {
-      id: modalShelfAdd.id,
+      id: shelf.id,
       paths: [panelBook.path],
     });
-    closeModal();
     await refreshShelves();
+    if (currentShelf && currentShelf.id === shelf.id) {
+      await loadShelfBooks(shelf.id);
+    }
     renderPanel();
-    flashStatus(`Added to "${modalShelfAdd.name}"`);
+    flashStatus(`Added to "${shelf.name}"`);
   } catch (e) {
     showErr(e);
   }
@@ -1275,7 +1258,6 @@ function renderPanel() {
     ["Indexed", b.indexed ? "yes" : "pending"],
     ["Design", b.engine ? b.engine.replace(/_/g, " ") : "not generated yet"],
     ["Palette", b.palette || "—"],
-    ["Seed", b.seed || "—"],
     ["Take", `#${(b.coverVariant ?? 0) + 1}`],
   ];
   for (const [k, v] of rows) {
@@ -1413,7 +1395,7 @@ function applyView(v) {
 }
 
 // tiny text prompt (avoids native prompt(); keep it simple)
-function textPrompt(title, label, value) {
+function textPrompt(title, value) {
   return new Promise((resolve) => {
     const backdrop = document.createElement("div");
     backdrop.id = "modal-backdrop";
@@ -1422,14 +1404,14 @@ function textPrompt(title, label, value) {
     modal.className = "prompt";
     modal.innerHTML = `
       <header class="modal-head"><h3></h3></header>
-      <div class="prompt-body"><label></label><input type="text" /></div>
+      <div class="prompt-body"><input type="text" /></div>
       <footer class="modal-foot">
         <button class="btn subtle cancel">Cancel</button>
         <button class="btn ok">OK</button>
       </footer>`;
     modal.querySelector("h3").textContent = title;
-    modal.querySelector("label").textContent = label;
     const input = modal.querySelector("input");
+    input.setAttribute("aria-label", title);
     input.value = value || "";
     backdrop.appendChild(modal);
     document.body.appendChild(backdrop);

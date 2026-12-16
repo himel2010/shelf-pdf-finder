@@ -97,7 +97,7 @@ fn add_root(path: String, state: State<'_, AppState>) -> Result<(), String> {
         .map_err(|e| fail(e.to_string()))
 }
 
-/// "Choose folders instead": drop the auto-configured whole-computer roots
+/// "Index one folder": drop the auto-configured whole-computer roots
 /// and index exactly this folder.
 #[tauri::command]
 fn replace_roots(path: String, state: State<'_, AppState>) -> Result<(), String> {
@@ -690,7 +690,7 @@ fn reveal(path: String) {
 // ------------------------------------------------------------------- main --
 
 /// Whole-computer scope for first launch: every fixed drive on Windows, the
-/// user's home directory elsewhere. "Choose folders instead" in the UI can
+/// user's home directory elsewhere. "Index one folder" in the UI can
 /// replace these via [`replace_roots`].
 fn default_roots() -> Vec<String> {
     #[cfg(target_os = "windows")]

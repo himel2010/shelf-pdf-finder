@@ -39,22 +39,20 @@
       <button id="btn-scan" class="btn wide">Rescan</button>
       <button id="btn-cancel" class="btn wide danger hidden">Cancel</button>
     </section>
-
-    <footer id="app-foot"></footer>
   </aside>
 
   <main id="main">
     <div id="topbar">
-      <input id="search" type="text" placeholder="Search every indexed PDF — titles, authors, filenames, inside books…" autocomplete="off" />
+      <input id="search" type="text" placeholder="Search" aria-label="Search" autocomplete="off" />
       <div class="modes">
         <button id="mode-titles" class="mode active">Titles</button>
         <button id="mode-inside" class="mode">Inside books</button>
       </div>
       <div class="view-toggle" role="group" aria-label="View">
-        <button id="view-list" class="vt" title="Compact list (no covers)">List</button>
-        <button id="view-grid" class="vt active" title="Cover grid (covers load on demand)">Grid</button>
+        <button id="view-list" class="vt">List</button>
+        <button id="view-grid" class="vt active">Grid</button>
       </div>
-      <select id="sort" title="Sort books" aria-label="Sort books">
+      <select id="sort" aria-label="Sort">
         <option value="recent">Recently opened</option>
         <option value="title">Title</option>
         <option value="author">Author</option>
@@ -77,11 +75,10 @@
 
     <div id="empty" class="empty hidden">
       <div class="empty-art"></div>
-      <h3 id="empty-title">Your shelf is empty</h3>
-      <p id="empty-text"></p>
+      <h3 id="empty-title"></h3>
       <div class="empty-actions">
-        <button id="btn-choose-folders" class="btn subtle">Choose folders instead</button>
         <button id="btn-add-folder-2" class="btn">Add a folder</button>
+        <button id="btn-choose-folders" class="btn subtle">Index one folder</button>
       </div>
     </div>
 
@@ -91,8 +88,7 @@
 
   <section id="panel" aria-label="Book details">
     <header class="panel-head">
-      <span class="panel-head-label">Details</span>
-      <button id="p-close" class="icon-btn" title="Close (Esc)">✕</button>
+      <button id="p-close" class="icon-btn" aria-label="Close">✕</button>
     </header>
     <div class="panel-body">
       <div id="p-cover-wrap">
@@ -103,28 +99,28 @@
       <p id="p-author"></p>
       <div class="panel-actions">
         <button id="p-open" class="btn">Open</button>
-        <button id="p-visit" class="btn subtle" title="Show in Explorer">Visit</button>
-        <button id="p-take" class="btn subtle" title="Render a different design for this book">Another take</button>
-        <button id="p-regen" class="btn subtle" title="Redraw this exact take">Regenerate</button>
-        <button id="p-reindex" class="btn subtle" title="Re-extract this book">Re-index</button>
-        <button id="p-shelf-add" class="btn subtle" title="Add this book to a shelf">To shelf…</button>
+        <button id="p-visit" class="btn subtle">Show in folder</button>
+        <button id="p-take" class="btn subtle">Another take</button>
+        <button id="p-regen" class="btn subtle">Regenerate</button>
+        <button id="p-reindex" class="btn subtle">Re-index</button>
+        <button id="p-shelf-add" class="btn subtle">Add to shelf…</button>
       </div>
       <dl id="p-meta"></dl>
     </div>
   </section>
 
-  <div id="drop-hint" class="hidden">Drop PDFs to add them<span id="drop-target-label"></span></div>
+  <div id="drop-hint" class="hidden">Drop PDFs<span id="drop-target-label"></span></div>
 
   <div id="modal-backdrop" class="hidden">
     <div id="modal" role="dialog" aria-modal="true">
       <header class="modal-head">
         <h3 id="modal-title">Add books to shelf</h3>
-        <button id="modal-close" class="icon-btn" title="Close (Esc)">✕</button>
+        <button id="modal-close" class="icon-btn" aria-label="Close">✕</button>
       </header>
-      <input id="modal-search" type="text" placeholder="Search every indexed PDF…" autocomplete="off" />
+      <input id="modal-search" type="text" placeholder="Search" aria-label="Search" autocomplete="off" />
       <div id="modal-list"></div>
       <footer class="modal-foot">
-        <span id="modal-count">0 selected</span>
+        <span id="modal-count"></span>
         <button id="modal-cancel" class="btn subtle">Cancel</button>
         <button id="modal-add" class="btn" disabled>Add to shelf</button>
       </footer>

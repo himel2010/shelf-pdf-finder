@@ -127,8 +127,6 @@ h1, h2, .t-title, #p-title, .hit h4, #empty-title {
   color: var(--faint); font-size: 11px;
 }
 .cats li.active .n { color: var(--accent-ink); }
-.cats li.muted { color: var(--faint); cursor: default; font-style: italic; }
-.cats li.muted:hover { background: transparent; }
 
 .btn {
   font-family: inherit;
@@ -154,9 +152,6 @@ h1, h2, .t-title, #p-title, .hit h4, #empty-title {
 .btn:disabled { opacity: 0.45; cursor: default; filter: none; }
 
 .actions { margin-top: auto; }
-/* Two lines are always reserved: the footer wraps at 10,000+ books and the
- * reserved height means the count ticking over never moves anything. */
-#app-foot { font-size: 11px; line-height: 1.4; min-height: 2.8em; color: var(--faint); }
 
 /* -------------------------------------------------------------- main ------ */
 
@@ -326,11 +321,10 @@ h1, h2, .t-title, #p-title, .hit h4, #empty-title {
 
 .empty {
   flex: 1; display: flex; flex-direction: column;
-  align-items: center; justify-content: center; gap: 6px;
+  align-items: center; justify-content: center; gap: 14px;
   color: var(--muted); text-align: center; padding: 40px;
 }
-#empty-title { color: var(--ink); font-weight: normal; font-size: 21px; margin: 12px 0 0; }
-#empty-text { max-width: 430px; font-size: 13px; line-height: 1.6; margin: 0 0 18px; }
+#empty-title { color: var(--ink); font-weight: normal; font-size: 21px; margin: 0; }
 .empty-actions { display: flex; gap: 10px; }
 .empty-art {
   width: 120px; height: 180px; border: 1px solid var(--hairline-strong); border-radius: 4px;
@@ -345,7 +339,6 @@ h1, h2, .t-title, #p-title, .hit h4, #empty-title {
 /* ------------------------------------------------------------- hits ------- */
 
 .hits { flex: 1; overflow-y: auto; scrollbar-gutter: stable; padding: 18px 26px; }
-.hits-hint { color: var(--muted); padding: 16px 0; max-width: 480px; line-height: 1.6; }
 .hit {
   padding: 12px 4px; border-bottom: 1px solid var(--hairline); cursor: pointer;
   border-radius: 4px;
@@ -370,13 +363,9 @@ h1, h2, .t-title, #p-title, .hit h4, #empty-title {
 }
 #panel.open { transform: translateX(0); }
 .panel-head {
-  display: flex; justify-content: space-between; align-items: center;
+  display: flex; justify-content: flex-end; align-items: center;
   padding: 10px 18px;
   border-bottom: 1px solid var(--hairline);
-}
-.panel-head-label {
-  font-size: 10px; text-transform: uppercase; letter-spacing: 0.16em;
-  color: var(--faint);
 }
 .icon-btn {
   font-family: inherit; font-size: 13px;
@@ -456,6 +445,7 @@ h1, h2, .t-title, #p-title, .hit h4, #empty-title {
 /* Compact dialogs hold static content, so auto height cannot jitter. */
 #modal.compact, #modal.prompt { height: auto; max-height: 74vh; }
 #modal.prompt { width: 380px; max-height: none; }
+#modal.compact .modal-foot { justify-content: flex-end; }
 .modal-head {
   display: flex; justify-content: space-between; align-items: center;
   padding: 12px 16px;
@@ -476,11 +466,6 @@ h1, h2, .t-title, #p-title, .hit h4, #empty-title {
 }
 #modal-search:focus { outline: none; border-color: var(--accent); }
 #modal-list { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; padding: 4px 8px 10px; }
-.mhint {
-  color: var(--faint); font-size: 12px;
-  padding: 8px 10px; margin: 0;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-}
 .mrow {
   display: flex; align-items: center; gap: 10px;
   padding: 7px 10px;
@@ -515,7 +500,6 @@ h1, h2, .t-title, #p-title, .hit h4, #empty-title {
   font-variant-numeric: tabular-nums;
 }
 .prompt-body { padding: 14px 16px 4px; }
-.prompt-body label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 6px; }
 .prompt-body input {
   width: 100%; font-family: inherit; font-size: 14px;
   padding: 8px 12px;
